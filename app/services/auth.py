@@ -274,14 +274,11 @@ def ensure_admin_user(db: Session):
 
 
 def authenticate(db: Session, password: str, username: str | None = None):
-    """Resolve credentials to a User, or None.
+    """Resolve the password to a user. The login route verifies any MFA.
 
-    Single-user installs authenticate by password alone (username, if
-    sent, is ignored) — identical UX to the legacy flow. With more than
-    one active user, the username is required and selects the account.
+    Single-user installs ignore the username. With more than one active
+    user, the username is required and selects the account.
     """
-    from datetime import datetime, timezone
-
     from app.models.users import User
 
     ensure_admin_user(db)
@@ -299,12 +296,6 @@ def authenticate(db: Session, password: str, username: str | None = None):
 
     if user is None or not verify_password(password, user.password_hash):
         return None
-    # Self-attribute the login's own audit row (field finding: the session
-    # carries no username yet at this point, so without this stamp every
-    # login writes the most visible unattributed row on the audit page).
-    db.info["acting_username"] = user.username
-    user.last_login_at = datetime.now(timezone.utc)
-    db.commit()
     return user
 
 

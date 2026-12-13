@@ -88,6 +88,8 @@ services:
       # Optional cookie-signing key. If empty the app auto-generates and
       # persists one to .slowbooks-session.key (see app/services/auth.py).
       SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:-}
+      # Exact HTTPS origin for passkeys. Empty allows localhost only.
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-}
       # ---- Company + employer identity (optional, also editable in the UI) ----
       COMPANY_NAME: ${COMPANY_NAME:-My Company}
       COMPANY_ADDRESS: ${COMPANY_ADDRESS:-}

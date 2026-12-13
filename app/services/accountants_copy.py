@@ -193,6 +193,9 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
             for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
         for table in (
+            "mfa_challenges",
+            "passkeys",
+            "mfa_accounts",
             "users",
             "api_tokens",
             "login_attempts",

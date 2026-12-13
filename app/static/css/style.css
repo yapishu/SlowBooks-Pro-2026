@@ -4452,3 +4452,13 @@ select {
     -webkit-user-select: text;
     user-select: text;
 }
+
+/* Sign-in security in My Preferences */
+#mfa-panel { line-height: 1.5; overflow-wrap: anywhere; }
+#mfa-panel section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--gray-300); }
+#mfa-panel p { margin: 6px 0 10px; }
+#mfa-panel img { display: block; width: 220px; max-width: 100%; margin: 12px auto; }
+#mfa-panel code { display: block; padding: 12px; border: 1px solid var(--gray-400); margin-bottom: 12px; user-select: all; }
+#mfa-panel .mfa-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 8px; }
+#mfa-panel .mfa-row input { min-width: 0; padding: 6px; flex: 1; }
+#mfa-error { color: var(--red, #b91c1c); }

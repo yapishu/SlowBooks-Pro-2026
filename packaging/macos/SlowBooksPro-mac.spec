@@ -80,6 +80,8 @@ datas = [
     (os.path.join(ROOT, "alembic.ini"), "."),
     (os.path.join(ROOT, ".env.example"), "."),
 ]
+# fido2.rpid reads its public suffix list when the server imports WebAuthn.
+datas += collect_data_files("fido2")
 datas += _tree("app/static", "app/static")
 datas += _tree("app/templates", "app/templates")
 # Alembic loads migration scripts as FILES at runtime (script_location) —

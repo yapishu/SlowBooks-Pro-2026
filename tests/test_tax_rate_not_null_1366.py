@@ -232,9 +232,9 @@ def _walk(url: str, engine, check_schema_sql=None):
     command.downgrade(cfg, BELOW)  # and walking back twice is harmless
 
 
-def test_the_migration_is_the_head_and_sits_on_the_bank_rule_amount():
+def test_the_migration_sits_on_the_bank_rule_amount():
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == [REVISION]
+    assert script.get_heads() == ["f9e8c70b234a"]
     assert script.get_revision(REVISION).down_revision == BELOW
 
 

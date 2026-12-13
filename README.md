@@ -117,7 +117,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (918 operations) — built for Claude
+self-documenting local REST API (928 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -169,6 +169,10 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   COGS, reorder points
 - **Analytics + AI** — 8 live metrics, 90-day cash forecast, optional
   BYOK insights
+- **[Sign-in security](docs/security-hardening.md#sign-in-security)** —
+  add authenticator codes to your password or sign in with a verified
+  ML-DSA passkey alone. Set up either under Settings → Preferences →
+  My Preferences and save your one-use recovery code.
 - **Server Edition** — users, roles, attributed audit trail, serves the
   office from one PC, built into the same signed installer
   ([docs/server-edition.md](docs/server-edition.md))

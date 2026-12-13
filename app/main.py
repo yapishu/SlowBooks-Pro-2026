@@ -123,6 +123,7 @@ from app.routes import analytics
 
 # Phase 9.7: Single-user authentication
 from app.routes import auth as auth_routes
+from app.routes import mfa as mfa_routes
 
 # System info + update check (desktop installs)
 from app.routes import system as system_routes
@@ -1077,6 +1078,10 @@ async def _request_validation_handler(request: Request, exc: RequestValidationEr
     terms = _company_terms()
     wording = terms.text if terms.has_words else None
     errors = _json_safe(jsonable_encoder(exc.errors()))
+    # Body-level validation failures can include a full login or enrollment.
+    if request.url.path.startswith("/api/auth/"):
+        for error in errors:
+            error.pop("input", None)
     detail = [
         (
             {**e, "input": _trim_echo(e["input"])}
@@ -2008,6 +2013,7 @@ if FORCE_HTTPS:
 
 # Phase 9.7: Auth routes MUST be included (they're exempt from the session gate)
 app.include_router(auth_routes.router)
+app.include_router(mfa_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)

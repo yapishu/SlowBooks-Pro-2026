@@ -3,7 +3,7 @@
 #
 #   GET  /api/auth/status  → {setup_needed, authenticated, multi_user, desktop, user?}
 #   POST /api/auth/setup   → first-time password set (409 if already set)
-#   POST /api/auth/login   → password (+ username once 2+ users exist)
+#   POST /api/auth/login   → password, username on multi-user installs, MFA code if enrolled
 #   POST /api/auth/logout  → clear session
 #   POST /api/auth/company → work in another company this server serves (#358)
 #   GET  /api/auth/company-logo → a company's own logo, when it opted in
@@ -15,7 +15,7 @@
 import hashlib
 import ipaddress
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 import os
 import time
 from typing import Optional
@@ -27,8 +27,8 @@ from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db, use_company
-from app.models.auth import LoginAttempt
-from app.services import served_companies
+from app.models.auth import LoginAttempt, MfaAccount, Passkey
+from app.services import mfa, served_companies
 from app.services.auth import (
     IDLE_EXPIRED_MESSAGE,
     RESTORED_MESSAGE,
@@ -82,6 +82,7 @@ def _record_login_attempt(db: Session, request: Request, success: bool) -> None:
 
 
 class PasswordPayload(StrictModel):
+    code: str | None = Field(None, max_length=64)
     password: str = Field(..., min_length=1, max_length=512)
     # Server Edition: required only when more than one user exists.
     username: Optional[str] = Field(None, max_length=100)
@@ -421,6 +422,8 @@ def _auth_status(request: Request, db: Session) -> dict:
     elif not authenticated:
         # "Forgot your password?" (#719): what to do for this company
         out["forgot"] = _forgot_password(request, db)
+        if not program and mfa.origin(request) and db.query(Passkey.id).first():
+            out["passkeys"] = True
     if authenticated and request.session.get("username"):
         out["user"] = {
             "username": request.session.get("username"),
@@ -1115,7 +1118,7 @@ def login(
     payload: PasswordPayload,
     db: Session = Depends(get_db),
 ):
-    """Verify the operator password and issue a session.
+    """Verify the password and any required code before issuing a session.
 
     Rate-limited to 5/minute per IP to kill fast brute-force. argon2id's
     ~100ms-per-verify cost is the second line. Every attempt — success or
@@ -1156,8 +1159,59 @@ def login(
                 "administrator can extend it under Settings → Users."
             ),
         )
+    lock_login(db, user)
+    account = db.get(MfaAccount, user.id)
+    if account is not None:
+        if not payload.code:
+            return {
+                "status": "mfa_required",
+                "authenticated": False,
+                "totp": bool(account.totp_enc),
+                "recovery": bool(account.recovery_hash),
+            }
+        db.info["acting_username"] = user.username
+        if not mfa.check_code(account, payload.code.strip()):
+            db.commit()  # count failed attempts even if the audit write fails
+            _record_login_attempt(db, request, success=False)
+            raise HTTPException(401, "Invalid or used code. Try a fresh code.")
+    return complete_login(request, db, user, payload.password)
+
+
+def lock_login(db: Session, user) -> None:
+    """Serialize login with factor changes and other attempts on both databases.
+
+    A conditional write also locks on SQLite, where FOR UPDATE has no effect.
+    A reset or revocation since password verification invalidates this attempt.
+    """
+    from sqlalchemy import update
+    from app.models.users import User
+
+    locked = db.execute(
+        update(User)
+        .where(
+            User.id == user.id,
+            User.session_version == user.session_version,
+            User.is_active,
+        )
+        .values(session_version=User.session_version)
+        .execution_options(synchronize_session=False)
+    )
+    if locked.rowcount != 1:
+        raise HTTPException(401, SESSION_ENDED_MESSAGE)
+
+
+def complete_login(request: Request, db: Session, user, password: str | None = None):
+    """Issue a session only after all required proofs succeed."""
+    if restore_under_way():
+        _wait_for_the_restore()
+    db.info["acting_username"] = user.username
+    user.last_login_at = datetime.now(timezone.utc)
+    db.flush()
+    # Keep the verified version, even if another transaction revokes it
+    # immediately after commit.
+    db.expunge(user)
+    db.commit()
     _record_login_attempt(db, request, success=True)
-    # Same rotation rationale as /setup.
     company = _working_in_another_company()
     request.session.clear()
     request.session["authenticated"] = True
@@ -1165,15 +1219,13 @@ def login(
     remember_this_company(request.session)
     _stash_user(request, user)
     _note_sign_in(request.session, company, user)
-    _keep_keyring_current(user, payload.password)
+    if password is not None:
+        _keep_keyring_current(user, password)
     if served_companies.enabled():
-        _remember_opened(
-            request.session,
-            user,
-            payload.password,
-            served_companies.current_file(),
-            db,
-        )
+        here = served_companies.current_file()
+        request.session[served_companies.SESSION_FILE_KEY] = here
+        if password is not None:
+            _remember_opened(request.session, user, password, here, db)
     return {"status": "ok", "authenticated": True}
 
 
@@ -1190,6 +1242,9 @@ def _user_who_may_open(db: Session, username: str):
     if user is None:
         return None
     if user.expires_on is not None and date.today() > user.expires_on:
+        return None
+    # A password match elsewhere never proves this company's MFA.
+    if db.get(MfaAccount, user.id) is not None:
         return None
     return user
 
@@ -1415,22 +1470,11 @@ def choose_company(request: Request, payload: CompanyChoice):
                     and _fingerprint(user.password_hash, restore_mark(db))
                     == fingerprints.get(target)
                 ):
-                    from datetime import datetime, timezone
-
-                    db.info["acting_username"] = user.username
-                    user.last_login_at = datetime.now(timezone.utc)
-                    db.commit()
-                    _record_login_attempt(db, request, success=True)
-                    session.clear()
-                    session["authenticated"] = True
-                    remember_this_start(session)
-                    session[served_companies.SESSION_FILE_KEY] = target
-                    remember_this_company(session)
-                    _stash_user(request, user)
-                    _note_sign_in(session, target, user)
+                    lock_login(db, user)
+                    result = complete_login(request, db, user)
                     session[served_companies.SESSION_OPENS_KEY] = opens
                     session[served_companies.SESSION_OPENS_FP_KEY] = fingerprints
-                    return {"status": "ok", "authenticated": True}
+                    return result
             finally:
                 db.close()
     session.clear()

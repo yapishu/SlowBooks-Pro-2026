@@ -113,6 +113,50 @@ Defense-in-depth gap, not an active vulnerability — `autoescape=True` in
 every Jinja2 environment blocks XSS at the template level. The CSP would
 catch a hypothetical autoescape bypass; today it can't.
 
+### Sign-in security
+
+Open **Settings → Preferences → My Preferences → Sign-in security** in
+each company. Confirm your current password to add or remove a method.
+Changes end your other sessions. Removing the last method allows password-only
+sign-in.
+
+![Sign-in security with an authenticator app and a passkey connected](../screenshots/sign-in-security.png)
+
+- **Authenticator app (TOTP)**. Scan the QR code or enter the setup key.
+  Confirm with a six-digit code within five minutes. Each code lasts 30
+  seconds. SlowBooks allows one time step of clock drift in either direction
+  and rejects a second use, including reuse of the confirmation code.
+- **Passkey**. Give the key a name, then approve the request with your
+  passkey provider. Choose **Sign in with a passkey** to use it without
+  entering a username, password or TOTP. The provider must support
+  discoverable ML-DSA-87, ML-DSA-65 or ML-DSA-44 credentials and verify
+  the user, for example with a PIN or biometric. A provider limited to
+  P-256 cannot register. You can use an authenticator app on its own with
+  your password.
+- **Recovery**. Save the one-use recovery code separately from your
+  password when you set up your first method. Enter it after your password
+  if you lose your device. Generate a replacement in Sign-in security
+  before signing out. A replacement invalidates the previous code.
+  Resetting the password leaves MFA in place. Losing every method and
+  the recovery code can lock you out.
+
+For a server, set `WEBAUTHN_ORIGIN` to the exact HTTPS origin people use,
+for example `https://books.example.com` or `https://books.example.com:8443`.
+Omit the path and trailing slash. Restart the service after configuration.
+Without this setting the passkey endpoints accept only the app's localhost
+origin. Use a WebAuthn browser at `http://localhost:<port>` for local use.
+An encrypted company file still needs its own unlock at startup.
+
+Password clients must check `authenticated` in the response to
+`POST /api/auth/login`. When `status` is `mfa_required`, resubmit the
+credentials with `code` set to a fresh TOTP or the one-use recovery code.
+A matching password in another company does not satisfy MFA.
+
+Keep the settings encryption key with your secure backup materials.
+The app encrypts TOTP seeds with this key and stores only a digest of the
+random recovery code. The payroll key rotation command also rewraps TOTP
+seeds when the settings key derives from the payroll secret.
+
 ### Portal token expiration
 
 Portal tokens are 192 bits of entropy from `secrets.token_urlsafe(24)` —
@@ -218,7 +262,7 @@ ciphertext under the same key.
 | A04 — Insecure Design | Startup checks fail hard on critical misconfig |
 | A05 — Security Misconfiguration | CSP, HSTS, security headers, secure cookie, locked-down CORS |
 | A06 — Vulnerable Components | Pinned versions, upper-bound caps in `requirements.txt` |
-| A07 — Identification & Authentication Failures | Argon2id passwords, 5/min rate-limited login, 192-bit portal tokens |
+| A07 — Identification & Authentication Failures | Argon2id passwords, TOTP, user-verified ML-DSA passkeys, 5/min rate-limited login, 192-bit portal tokens |
 | A08 — Software & Data Integrity | Fernet ciphertext is authenticated (AES + HMAC); session cookie signed |
 | A09 — Logging & Monitoring | No PII (passwords, SSN, account #) in logs; audit hooks on row writes |
 | A10 — SSRF | AI provider URLs validated against private IPs and metadata endpoints |

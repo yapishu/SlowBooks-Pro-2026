@@ -156,6 +156,7 @@ SETTINGS_KEPT = {
     ],
     # My Preferences (#480) are each person's own, not company settings:
     # a bookkeeper keeps them and sets their own.
+    "My Preferences › Sign-in security": [("GET", "/api/auth/mfa", None, 200)],
     "My Preferences › #pref-enter-moves": [
         ("PUT", "/api/preferences/data_entry", {"value": {"enter_moves": True}}, 200)
     ],
@@ -716,6 +717,7 @@ def test_every_control_a_bookkeeper_is_offered_the_server_answers(
     )
     assert unknown == []
     keeper = _keeper_token(client)
+    assert keeper.get("/api/auth/mfa").status_code == 401
     for path in SETTINGS_READS:
         assert keeper.get(path).status_code == 200, path
     person = _keeper_session(client)
@@ -726,7 +728,8 @@ def test_every_control_a_bookkeeper_is_offered_the_server_answers(
             continue
         calls = KEPT[control] if control in KEPT else [TAKEN[control]]
         for method, path, body, *answer in calls:
-            who = person if path.startswith("/api/preferences/") else keeper
+            personal = path.startswith("/api/preferences/") or path == "/api/auth/mfa"
+            who = person if personal else keeper
             r = _send(who, method, path, body, made)
             if r.status_code == 403:
                 refused.append(control)

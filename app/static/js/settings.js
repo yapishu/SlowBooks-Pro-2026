@@ -414,6 +414,7 @@ const SettingsPage = {
                 { name: 'Text size', id: 'pref-text-size-hint', text: SettingsPage._textSizeHelp() },
                 typeof FastRack !== 'undefined' ? { name: 'Fast Rack', id: 'fr-hint', text: FastRack.hintText() } : null,
             ]) + '</div>'
+            + '<div style="margin:6px 0 12px;"><button type="button" data-readonly-ok class="btn btn-secondary" id="mfa-manage" onclick="SlowBooksMfa.manage()">Sign-in security</button> Authenticator app, passkeys and recovery code</div>'
             + box('pref-enter-moves', 'enter_moves', 'Enter key moves between fields',
                 'Enter goes to the next field, and from a form&rsquo;s last field to its Save button, where Enter presses it; a notes box keeps Enter for a new line, so from a notes box Tab goes on to Save. '
                 + 'On or off, Enter in a field never saves a record: ' + escapeHtml(typeof SaveKeys === 'undefined' ? 'Ctrl+Enter' : SaveKeys.shown().text) + ' does, from any field, or the Save button. '

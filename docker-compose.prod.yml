@@ -97,6 +97,8 @@ services:
       # Quoted: a ": " inside a plain scalar reads as a mapping to Compose 2.40 (#307)
       PAYROLL_ENCRYPTION_SECRET: "${PAYROLL_ENCRYPTION_SECRET:?missing PAYROLL_ENCRYPTION_SECRET; run openssl rand -base64 32}"
       SESSION_SECRET_KEY: "${SESSION_SECRET_KEY:?missing SESSION_SECRET_KEY; run openssl rand -hex 32}"
+      # Exact HTTPS origin for passkeys. Empty allows localhost only.
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-}
 
       # Optional during key rotation
       PAYROLL_ENCRYPTION_SECRET_PREV: ${PAYROLL_ENCRYPTION_SECRET_PREV:-}

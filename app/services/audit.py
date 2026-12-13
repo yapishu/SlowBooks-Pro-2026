@@ -37,6 +37,7 @@ def _actor(session) -> str | None:
 _SKIP_TABLES = {
     "audit_log",  # primary audit table (recursion guard)
     "portal_accesses",  # portal cookie / token claim access log
+    "mfa_challenges",  # short-lived sign-in and enrollment state
     "login_attempts",  # admin failed-login tracking
     "document_audits",  # hash-chain document audit
     "request_keys",  # retry-safe request identities (#292): the payment is the event

@@ -5,7 +5,7 @@
  * when /api/auth/status reports first-time setup is needed.
  *
  * Two views:
- *   - login: password only
+ *   - login: password with any required code, or a verified passkey
  *   - setup: full first-run wizard (company info, operator name/email,
  *            defaults, password)
  *
@@ -198,6 +198,7 @@
     // exists, the login form gains a username field. Single-user installs
     // never see it.
     let multiUser = false;
+    let passkeys = false;
     let usernames = [];
     // Several companies on one server (#358): the sign-in screen asks which.
     let companies = [];
@@ -347,7 +348,7 @@
             (name ? "Unlock " + escapeText(name) : "Unlock SlowBooks") +
             "</h2>" +
             '<p style="margin:0 0 20px;color:#555;font-size:13px;line-height:1.5;">' +
-            (multiUser
+            (multiUser || passkeys
                 ? "Sign in to continue."
                 : name
                     ? "Enter the password for " + escapeText(name) + " to continue."
@@ -355,12 +356,18 @@
             "</p>" +
             recoveryNoticeHTML() +
             companySelectHTML() +
+            (passkeys ? '<button type="button" id="auth-passkey" style="' + primaryButtonStyle() +
+                '">Sign in with a passkey</button><p style="margin:14px 0;text-align:center;font-size:13px">or use your password</p>' : "") +
             (multiUser ? userSelectHTML() + '<div style="height:10px"></div>' : "") +
             field("auth-password", "Password", {
                 type: "password",
                 required: true,
                 autocomplete: "current-password",
             }) +
+            '<div id="auth-code-row" hidden style="margin-top:10px;">' +
+            field("auth-code", "Authenticator or recovery code", { autocomplete: "one-time-code" }) +
+            '<p id="auth-recovery-hint" style="margin-top:6px;font-size:12px;color:#555;">After using your recovery code, generate a new one in Sign-in security before signing out.</p>' +
+            '</div>' +
             '<div style="height:14px"></div>' +
             '<button type="submit" id="auth-submit" style="' +
             primaryButtonStyle() +
@@ -613,7 +620,13 @@
             try {
                 const body = { password: pw.value };
                 if (result.username) body.username = result.username;
-                await postJSON(AUTH_LOGIN_URL, body);
+                const login = await postJSON(AUTH_LOGIN_URL, body);
+                if (!login.authenticated) {
+                    renderView("login", onSuccess);
+                    const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
+                    if (box) box.textContent = "Password changed. Sign in with your passkey or your new password and code.";
+                    return;
+                }
             } catch (err) {
                 // set, but the sign-in did not go through: sign in by hand
                 renderView("login", onSuccess);
@@ -700,19 +713,55 @@
         if (logo) logo.addEventListener("error", function () { logo.remove(); });
         (rememberedUsername() && userInput ? input : (userInput || input)).focus();
 
+        const passkey = overlay.querySelector("#auth-passkey");
+        const code = overlay.querySelector("#auth-code");
+        const row = overlay.querySelector("#auth-code-row");
+        function signedIn() {
+            rememberUsername("");
+            removeOverlay();
+            if (onSuccess) onSuccess();
+            else window.location.reload();
+        }
+        if (passkey) passkey.addEventListener("click", async function () {
+            errBox.textContent = "";
+            btn.disabled = passkey.disabled = true;
+            try {
+                const result = await SlowBooksMfa.login(postJSON);
+                if (result.authenticated) signedIn();
+            } catch (err) {
+                errBox.textContent = err.message;
+            } finally {
+                btn.disabled = passkey.disabled = false;
+            }
+        });
+        if (userInput) userInput.addEventListener("change", function () {
+            row.hidden = true;
+            code.required = false;
+            code.value = "";
+            btn.textContent = "Unlock";
+        });
         form.addEventListener("submit", async function (e) {
             e.preventDefault();
             errBox.textContent = "";
             btn.disabled = true;
+            if (passkey) passkey.disabled = true;
             btn.textContent = "...";
             try {
                 const body = { password: input.value };
                 if (userInput) body.username = userInput.value.trim();
-                await postJSON(AUTH_LOGIN_URL, body);
-                rememberUsername("");
-                removeOverlay();
-                if (onSuccess) onSuccess();
-                else window.location.reload();
+                if (!row.hidden) body.code = code.value.trim();
+                const result = await postJSON(AUTH_LOGIN_URL, body);
+                if (result.authenticated) return signedIn();
+                if (result.totp || result.recovery) {
+                    row.hidden = false;
+                    const label = result.totp ? (result.recovery ? "Authenticator or recovery code" : "Authenticator code") : "One-use recovery code";
+                    row.querySelector("label").textContent = label;
+                    row.querySelector("#auth-recovery-hint").hidden = !result.recovery;
+                    code.required = true;
+                    code.focus();
+                } else {
+                    errBox.textContent = "Use your passkey at the address where you set it up.";
+                }
             } catch (err) {
                 // 409 means no password is set yet — bounce to setup so the
                 // user isn't stuck staring at "setup required" with no path.
@@ -725,8 +774,11 @@
                     return;
                 }
                 errBox.textContent = err.message;
+                if (!row.hidden) code.select();
+            } finally {
+                if (passkey) passkey.disabled = false;
                 btn.disabled = false;
-                btn.textContent = "Unlock";
+                btn.textContent = row.hidden ? "Unlock" : "Verify and unlock";
             }
         });
     }
@@ -1074,6 +1126,7 @@
             try {
                 const status = await checkStatus();
                 multiUser = status.multi_user === true;
+                passkeys = status.passkeys === true && SlowBooksMfa.supported();
                 desktopWindow = status.desktop === true;
                 usernames = Array.isArray(status.usernames) ? status.usernames : [];
                 companies = Array.isArray(status.companies) ? status.companies : [];

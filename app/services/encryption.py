@@ -168,6 +168,21 @@ def rewrap_all(db, dry_run: bool = False) -> dict:
                 if not dry_run:
                     row.value = rewrapped
                 summary["rewrapped"] += 1
+        from app.models.auth import MfaAccount
+
+        for account in db.query(MfaAccount).filter(MfaAccount.totp_enc.isnot(None)):
+            summary["checked"] += 1
+            rewrapped = crypto.rewrap_value(account.totp_enc)
+            if rewrapped is None:
+                summary["failed"] += 1
+                logger.error("rewrap: TOTP for user #%s did not decrypt", account.id)
+            elif rewrapped == account.totp_enc:
+                summary["already_current"] += 1
+            else:
+                if not dry_run:
+                    account.totp_enc = rewrapped
+                summary["rewrapped"] += 1
+
         # a bank account's check account number (#739), under the same key
         from app.models.bank_check_details import BankCheckDetails
 
